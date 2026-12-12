@@ -18,7 +18,6 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import ParameterGrid
 
-
 # 1. PROJECT PATHS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -37,20 +36,17 @@ from src.base_preprocessor import (
     add_base_features,
     build_preprocessor,
 )
-
-
 # 2. CONFIGURATION
 
 RANDOM_STATE = 42
-SILHOUETTE_SAMPLE_SIZE = 30000
+SILHOUETTE_SAMPLE_SIZE = 20000
 
 BASELINE_PARAMS = {
     "n_clusters": 3,
     "init": "k-means++",
     "n_init": 10,
-    "max_iter": 500,
+    "max_iter": 300,
 }
-
 
 # 3. SELECTED FEATURES
 
@@ -74,7 +70,6 @@ CAT_FEATURES = [
     "DepositType",
     "Meal",
 ]
-
 
 # 4. PREPARE DATA
 
@@ -117,7 +112,6 @@ def preprocess_data(clustering_df):
     X = np.asarray(X, dtype=np.float64)
 
     return X, preprocessor
-
 
 # 6. EVALUATE CLUSTERING
 
@@ -178,7 +172,6 @@ def run_baseline(X):
     )
 
     return model, labels, metrics
-
 
 # 8. HYPERPARAMETER TUNING
 
@@ -266,7 +259,6 @@ def tune_kmeans(X):
         tuning_df,
         best_time,
     )
-
 
 # 9. COMPARE BASELINE AND TUNED RESULTS
 
