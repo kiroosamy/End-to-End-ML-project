@@ -1,0 +1,5 @@
+task,model_name,accuracy,roc_auc,f1_score,is_tuned
+classification,LogisticRegression_Base,0.8198698919977263,0.9060283154688008,0.7671076269802385,False
+classification,LogisticRegression_Tuned,0.8197435735489168,0.9060841373499023,0.767058439438459,True
+classification,RandomForest_Base,0.8381860670750964,0.933983377280219,0.7808008213552361,False
+classification,RandomForest_Tuned,0.8753868502494789,0.9542252129529329,0.842726185731367,True
