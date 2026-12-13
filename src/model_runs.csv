@@ -1,0 +1,4 @@
+task,model_name,r2,rmse,params,model_path
+regression,Ridge_tuned,0.6448,23.697,"{""alpha"": 0.002231010801867922}",artifacts/regression/Ridge_tuned.pkl
+regression,RandomForest_tuned,0.7856,18.411,"{""n_estimators"": 200, ""min_samples_split"": 2, ""min_samples_leaf"": 2, ""max_features"": 0.5, ""max_depth"": null}",artifacts/regression/RandomForest_tuned.pkl
+regression,XGBoost_tuned,0.7884,18.291,"{""subsample"": 0.85, ""reg_lambda"": 5, ""n_estimators"": 800, ""min_child_weight"": 5, ""max_depth"": 10, ""learning_rate"": 0.03, ""colsample_bytree"": 0.85}",artifacts/regression/XGBoost_tuned.pkl
