@@ -3,7 +3,6 @@
 An end-to-end machine learning pipeline and interactive **Streamlit** application built on the **City Hotel (`H2.csv`)** booking demand dataset for **CSE382**. The project covers shared leak-free preprocessing, automated EDA, supervised **Classification** (cancellation prediction), supervised **Regression** (ADR pricing), **Dimensionality Reduction** (PCA & LDA), unsupervised **Clustering** (guest segmentation), and live model inference.
 
 - **Repository:** `https://github.com/kiroosamy/End-to-End-ML-project`
-- **Submitted Commit SHA:** `<paste output of git rev-parse HEAD after final push>`
 
 ---
 
