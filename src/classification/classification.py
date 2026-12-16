@@ -23,7 +23,7 @@ from sklearn.model_selection import (
 )
 from sklearn.pipeline import Pipeline
 
-from base_preprocessor import (
+from src.base_preprocessor import (
     CLF_CAT_FEATURES,
     CLF_NUM_FEATURES,
     add_base_features,
@@ -31,7 +31,7 @@ from base_preprocessor import (
     load_and_clean_base,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = PROJECT_ROOT / "src" / "classification"
 MODEL_DIR.mkdir(parents=True, exist_ok=True)
 

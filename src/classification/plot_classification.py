@@ -12,14 +12,14 @@ from sklearn.metrics import (
     ConfusionMatrixDisplay,
 )
 
-from base_preprocessor import (
+from src.base_preprocessor import (
     load_and_clean_base,
     add_base_features,
     CLF_NUM_FEATURES,
     CLF_CAT_FEATURES,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = PROJECT_ROOT / "src" / "classification"
 OUT_DIR = PROJECT_ROOT / "outputs" / "classification"
 OUT_DIR.mkdir(parents=True, exist_ok=True)

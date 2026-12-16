@@ -15,11 +15,11 @@ from sklearn.model_selection import (RandomizedSearchCV, StratifiedKFold, cross_
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier, plot_tree
 
-from base_preprocessor import (CLF_CAT_FEATURES, CLF_NUM_FEATURES, add_base_features,
+from src.base_preprocessor import (CLF_CAT_FEATURES, CLF_NUM_FEATURES, add_base_features,
                                build_preprocessor, load_and_clean_base)
 
 SEED = 42
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "outputs" / "decision_tree"
 ART = ROOT / "artifacts"
 OUT.mkdir(parents=True, exist_ok=True)
