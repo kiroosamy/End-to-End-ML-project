@@ -11,3 +11,9 @@ __pycache__/
 venv/
 
 *.pkl
+
+# Trained joblib artifacts & Python cache
+*.joblib
+artifacts/
+__pycache__/
+*.pyc

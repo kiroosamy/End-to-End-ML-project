@@ -1,6 +1,11 @@
 from pathlib import Path
 import json
+import sys
 import time
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import joblib
 import matplotlib.pyplot as plt
@@ -12,7 +17,7 @@ from sklearn.decomposition import PCA
 from sklearn.metrics import davies_bouldin_score, silhouette_score
 from sklearn.neighbors import NearestNeighbors
 
-from base_preprocessor import (
+from src.base_preprocessor import (
     CLUST_CAT_FEATURES,
     CLUST_NUM_FEATURES,
     add_base_features,

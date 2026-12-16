@@ -13,7 +13,7 @@ from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardSc
 # Paths
 # ---------------------------------------------------------------------------
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_PATH = PROJECT_ROOT / "data" / "H2.csv"
+DATA_PATH = Path(__file__).resolve().parents[4] / "data" / "H2.csv"
 
 # ---------------------------------------------------------------------------
 # Columns that must NOT be used for clustering (leakage audit)

@@ -20,7 +20,7 @@ from sklearn.model_selection import ParameterGrid
 
 # 1. PROJECT PATHS
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 OUTPUT_DIR = PROJECT_ROOT / "outputs" / "clustering"
 PLOTS_DIR = OUTPUT_DIR / "plots"
