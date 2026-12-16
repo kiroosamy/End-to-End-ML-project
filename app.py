@@ -5,13 +5,16 @@ Launch with ml_env:
     & 'C:\Users\kiro1\anaconda3\envs\ml_env\python.exe' -m streamlit run app.py
 """
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 import streamlit as st
+from sklearn.neighbors import NearestNeighbors
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -26,9 +29,23 @@ from src.base_preprocessor import (
     load_and_clean_base,
 )
 
+KMEANS_NUM_FEATURES = [
+    "LeadTime", "ADR", "TotalNights", "TotalGuests", "Children",
+    "TotalOfSpecialRequests", "IsRepeatedGuest", "PrevCancelRatio",
+    "RequiredCarParkingSpaces", "ArrivalMonthSin", "ArrivalMonthCos",
+]
+KMEANS_CAT_FEATURES = ["MarketSegment", "CustomerType", "DepositType", "Meal"]
+
+DBSCAN_NUM_FEATURES = [
+    "LeadTime", "ADR", "TotalNights", "StaysInWeekendNights", "TotalGuests",
+    "Children", "TotalOfSpecialRequests", "IsRepeatedGuest", "PrevCancelRatio",
+    "RequiredCarParkingSpaces", "ArrivalMonthSin", "ArrivalMonthCos",
+]
+DBSCAN_CAT_FEATURES = KMEANS_CAT_FEATURES
+
 
 # =============================================================================
-# Helpers (Artifact Discovery, Caching & Feature Alignment)
+# Helpers (Artifact Discovery, Caching, Feature Alignment & Script Runner)
 # =============================================================================
 def find_file(candidates: list[Path]) -> Path | None:
     for p in candidates:
@@ -61,33 +78,77 @@ def read_json(candidates: list[Path]) -> dict | None:
     return json.loads(p.read_text(encoding="utf-8")) if p else None
 
 
+def _to_dense(matrix) -> np.ndarray:
+    arr = matrix.toarray() if hasattr(matrix, "toarray") else matrix
+    return np.asarray(arr, dtype=np.float64)
+
+
+def _get_used_columns(pipe) -> set[str] | None:
+    ct = pipe
+    if hasattr(pipe, "named_steps"):
+        ct = next(iter(pipe.named_steps.values()))
+    if not hasattr(ct, "transformers_"):
+        return None
+    used: set[str] = set()
+    for name, trans, cols in ct.transformers_:
+        if name == "remainder" or trans == "drop":
+            continue
+        if isinstance(cols, str):
+            used.add(cols)
+        else:
+            used.update(cols)
+    return used
+
+
 def align_features(df_feat: pd.DataFrame, pipe, fallback: list[str]) -> pd.DataFrame:
+    """Align input DataFrame to pipeline columns while filling dropped remainder cols with NaN."""
     expected = getattr(pipe, "feature_names_in_", None)
     if expected is None and hasattr(pipe, "named_steps"):
         first_step = next(iter(pipe.named_steps.values()))
         expected = getattr(first_step, "feature_names_in_", None)
     cols = list(expected) if expected is not None else fallback
-    return df_feat[cols]
+
+    df_out = df_feat.copy()
+    missing = [c for c in cols if c not in df_out.columns]
+    if missing:
+        used = _get_used_columns(pipe)
+        if used is not None:
+            missing_used = [c for c in missing if c in used]
+            if missing_used:
+                raise ValueError(f"Missing required model features: {missing_used}")
+        for col in missing:
+            df_out[col] = np.nan
+
+    return df_out[cols]
 
 
 def run_script(cmd: list[str], cwd: Path):
-    """Run a Python script and stream stdout/stderr live inside Streamlit."""
+    """Run a Python script with immediate feedback and live UTF-8 stdout/stderr streaming."""
+    status = st.info(f"Running: `{' '.join(cmd[1:])}` — loading imports and dataset...")
     log_box = st.empty()
     lines = []
     stream_cmd = [cmd[0], "-u", *cmd[1:]]
-    proc = subprocess.Popen(
-        stream_cmd,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-    )
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        lines.append(line.rstrip())
-        log_box.code("\n".join(lines[-30:]), language="text")
-    ret = proc.wait()
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+
+    with st.spinner("Executing script (this may take 1–4 minutes)..."):
+        proc = subprocess.Popen(
+            stream_cmd,
+            cwd=str(cwd),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=env,
+        )
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            lines.append(line.rstrip())
+            log_box.code("\n".join(lines[-30:]), language="text")
+        ret = proc.wait()
+
+    status.empty()
     if ret == 0:
         st.success("Completed successfully.")
         st.cache_resource.clear()
@@ -133,11 +194,7 @@ def booking_form(key: str, include_adr: bool = False) -> pd.DataFrame | None:
                 value="TA/TO",
                 help="Examples: TA/TO, Direct, Corporate, GDS",
             )
-            room = st.text_input(
-                "Reserved Room Type",
-                value="A",
-                help="Examples: A, B, C, D, E, F, G",
-            )
+            room = st.text_input("Reserved Room Type", value="A", help="Examples: A, B, C, D, E, F, G")
             deposit = st.text_input(
                 "Deposit Type",
                 value="No Deposit",
@@ -201,6 +258,73 @@ def booking_form(key: str, include_adr: bool = False) -> pd.DataFrame | None:
 
 
 # =============================================================================
+# Clustering Assignment Helpers (K-Means, DBSCAN & Agglomerative)
+# =============================================================================
+def predict_kmeans_booking(feat_df: pd.DataFrame, model_path: Path, prep_path: Path) -> int:
+    km_model = load_artifact(str(model_path))
+    km_prep = load_artifact(str(prep_path))
+    X_in = align_features(feat_df, km_prep, KMEANS_NUM_FEATURES + KMEANS_CAT_FEATURES)
+    X_vec = _to_dense(km_prep.transform(X_in))
+    return int(km_model.predict(X_vec)[0])
+
+
+def predict_dbscan_booking(feat_df: pd.DataFrame, bundle_path: Path) -> tuple[int, float, float]:
+    """Assign booking to nearest DBSCAN core point if within eps, else -1 (noise)."""
+    bundle = load_artifact(str(bundle_path))
+    prep = bundle["preprocessor"]
+    pca = bundle["pca"]
+    model = bundle["dbscan"]
+    X_fit = bundle["X_fit"]
+    eps = float(bundle["eps"])
+
+    X_in = align_features(feat_df, prep, DBSCAN_NUM_FEATURES + DBSCAN_CAT_FEATURES)
+    X_pca = pca.transform(_to_dense(prep.transform(X_in)))
+
+    core_X = X_fit[model.core_sample_indices_]
+    core_labels = model.labels_[model.core_sample_indices_]
+    nn = NearestNeighbors(n_neighbors=1).fit(core_X)
+    dist, idx = nn.kneighbors(X_pca)
+    nearest_dist = float(dist[0, 0])
+    cluster = -1 if nearest_dist > eps else int(core_labels[idx[0, 0]])
+    return cluster, nearest_dist, eps
+
+
+@st.cache_resource
+def _load_agg_centroid_index(prep_path_str: str, labels_path_str: str, metric: str):
+    """Build cached nearest-centroid index from Agglomerative's saved preprocessor & labels."""
+    agg_src = str(PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "src")
+    if agg_src not in sys.path:
+        sys.path.append(agg_src)
+
+    agg_prep = joblib.load(Path(prep_path_str))
+    labels_df = pd.read_csv(Path(labels_path_str))
+    fallback = [c for c in labels_df.columns if c not in {"row_id", "Cluster"}]
+    X_ref = _to_dense(agg_prep.transform(align_features(labels_df, agg_prep, fallback)))
+    y_ref = labels_df["Cluster"].to_numpy()
+
+    cluster_ids = sorted(np.unique(y_ref).tolist())
+    centroids = np.vstack([X_ref[y_ref == cid].mean(axis=0) for cid in cluster_ids])
+    valid_metric = metric if metric in {"euclidean", "manhattan", "cosine"} else "euclidean"
+    nn = NearestNeighbors(n_neighbors=1, metric=valid_metric).fit(centroids)
+    return agg_prep, nn, cluster_ids, valid_metric
+
+
+def predict_agglomerative_booking(
+    feat_df: pd.DataFrame,
+    prep_path: Path,
+    labels_path: Path,
+    metric: str = "euclidean",
+) -> tuple[int, float, str]:
+    agg_prep, nn, cluster_ids, used_metric = _load_agg_centroid_index(
+        str(prep_path), str(labels_path), metric
+    )
+    X_in = align_features(feat_df, agg_prep, DBSCAN_NUM_FEATURES + DBSCAN_CAT_FEATURES)
+    X_vec = _to_dense(agg_prep.transform(X_in))
+    dist, idx = nn.kneighbors(X_vec)
+    return int(cluster_ids[int(idx[0, 0])]), float(dist[0, 0]), used_metric
+
+
+# =============================================================================
 # Pages
 # =============================================================================
 def page_eda(raw_df, clean_df):
@@ -235,7 +359,6 @@ def page_eda(raw_df, clean_df):
 def page_models_and_tuning():
     st.header("2. Model Comparison, Tuning & Saved Artifacts")
 
-    # --- Classification comparison ---
     st.subheader("Classification Models (IsCanceled)")
     clf_runs = read_csv([PROJECT_ROOT / "src" / "model_runs.csv"])
     dt_runs = read_csv([PROJECT_ROOT / "outputs" / "decision_tree" / "results.csv"])
@@ -253,7 +376,6 @@ def page_models_and_tuning():
     if cm_img:
         c2.image(str(cm_img), caption="Confusion Matrix (Random Forest Tuned)")
 
-    # --- Regression comparison & tuning ---
     st.subheader("Regression Models & Tuning (ADR)")
     reg_dir = PROJECT_ROOT / "outputs" / "regression"
     reg_final = read_json([reg_dir / "final_test_metrics.json"])
@@ -278,9 +400,8 @@ def page_models_and_tuning():
     else:
         st.info("No regression tuning JSONs found in `outputs/regression/` yet.")
 
-    # --- Train or Reload Artifacts ---
     st.subheader("Load Saved Artifacts or Train Models")
-    if st.button("Reload Saved Artifacts"):
+    if st.button("Reload Saved Artifacts", key="reload_artifacts_btn"):
         st.cache_resource.clear()
         st.success("Artifact cache cleared — saved models will reload on next prediction.")
 
@@ -292,28 +413,39 @@ def page_models_and_tuning():
         "Tune Regression (XGBoost)": ([sys.executable, "-m", "src.regression.xgboost_reg.reg_xgboost"], PROJECT_ROOT),
         "Export Final Regression Pipeline": ([sys.executable, "-m", "src.regression.xgboost_reg.reg_final"], PROJECT_ROOT),
     }
-    choice = st.selectbox("Select training/tuning script:", list(scripts.keys()))
-    if st.button("Run Selected Script"):
+    choice = st.selectbox("Select training/tuning script:", list(scripts.keys()), key="train_script_select")
+    if st.button("Run Selected Script", key="run_selected_script_btn"):
         cmd, cwd = scripts[choice]
         run_script(cmd, cwd)
 
 
 def page_predict_adr():
     st.header("3. Predict ADR (Regression)")
-    reg_path = find_file([PROJECT_ROOT / "artifacts" / "regression_model.joblib"])
-    reg_metrics = read_json([PROJECT_ROOT / "outputs" / "regression" / "final_test_metrics.json"])
+    available = {
+        "XGBoost (Selected Best)": ("XGBoost", find_file([PROJECT_ROOT / "artifacts" / "regression_model.joblib"])),
+        "Random Forest (Tuned)": ("RandomForest", find_file([PROJECT_ROOT / "artifacts" / "reg_rf_tuned.joblib"])),
+        "Ridge / Linear Regression (Tuned)": ("LinearRegression", find_file([PROJECT_ROOT / "artifacts" / "reg_ridge_tuned.joblib"])),
+    }
+    available = {k: v for k, v in available.items() if v[1] is not None}
 
-    if reg_path is None:
+    if not available:
         st.warning(
             "Saved regression artifact not found (`artifacts/regression_model.joblib`). "
             "Run **Export Final Regression Pipeline** in page 2 first."
         )
         return
 
-    if reg_metrics:
+    model_label = st.selectbox("Selected Regression Model", list(available.keys()), key="reg_model_select")
+    metric_key, reg_path = available[model_label]
+
+    all_metrics = read_json([PROJECT_ROOT / "outputs" / "regression" / "all_test_metrics.json"]) or {}
+    fallback_final = read_json([PROJECT_ROOT / "outputs" / "regression" / "final_test_metrics.json"])
+    m = all_metrics.get(metric_key) or (fallback_final if metric_key == "XGBoost" else None)
+
+    if m:
         st.info(
-            f"Loaded Model: **{reg_metrics['model']}** | "
-            f"Test RMSE: €{reg_metrics['test_RMSE']} | Test MAE: €{reg_metrics['test_MAE']} | Test R²: {reg_metrics['test_R2']}"
+            f"Loaded Model: **{m['model']}** | "
+            f"Test RMSE: €{m['test_RMSE']} | Test MAE: €{m['test_MAE']} | Test R²: {m['test_R2']}"
         )
 
     feat_df = booking_form("adr_form", include_adr=False)
@@ -339,7 +471,7 @@ def page_predict_cancel():
         st.warning("No saved classification models found. Run classification training in page 2 first.")
         return
 
-    model_label = st.selectbox("Selected Classification Model", list(available.keys()))
+    model_label = st.selectbox("Selected Classification Model", list(available.keys()), key="clf_model_select")
     runs_df = read_csv([PROJECT_ROOT / "src" / "model_runs.csv"])
     if runs_df is not None and "Random Forest" in model_label:
         row = runs_df[runs_df["model_name"] == "RandomForest_Tuned"]
@@ -361,64 +493,148 @@ def page_predict_cancel():
 def page_clustering():
     st.header("5. Clustering Analysis")
 
-    algo = st.selectbox("Choose Clustering Algorithm to Inspect", ["K-Means", "DBSCAN", "Agglomerative"])
+    km_res_dirs = [
+        PROJECT_ROOT / "outputs" / "clustering" / "results",
+        PROJECT_ROOT / "src" / "clustering" / "outputs" / "clustering" / "results",
+    ]
+    km_plot_dirs = [
+        PROJECT_ROOT / "outputs" / "clustering" / "plots",
+        PROJECT_ROOT / "src" / "clustering" / "outputs" / "clustering" / "plots",
+    ]
+    db_dirs = [
+        PROJECT_ROOT / "outputs" / "clustering" / "dbscan",
+        PROJECT_ROOT / "src" / "clustering" / "dbscan" / "outputs" / "clustering" / "dbscan",
+    ]
+    agg_out_dirs = [
+        PROJECT_ROOT / "outputs" / "clustering" / "agglomerative",
+        PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "outputs" / "clustering",
+        PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "outputs",
+    ]
+    agg_art_dirs = [
+        PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "artifacts" / "clustering",
+        PROJECT_ROOT / "artifacts" / "clustering",
+    ]
+
+    km_model_path = find_file([d / "kmeans_model.pkl" for d in km_res_dirs])
+    km_prep_path = find_file([d / "kmeans_preprocessor.pkl" for d in km_res_dirs])
+    db_bundle_path = find_file([
+        PROJECT_ROOT / "artifacts" / "clustering" / "dbscan_artifacts.joblib",
+        PROJECT_ROOT / "src" / "clustering" / "dbscan" / "artifacts" / "clustering" / "dbscan_artifacts.joblib",
+    ])
+    agg_prep_path = find_file([d / "preprocessor.joblib" for d in agg_art_dirs])
+    agg_labels_path = find_file([d / "agglomerative_labels.csv" for d in agg_out_dirs])
+    agg_cfg = read_json([d / "agglomerative_config.json" for d in agg_art_dirs]) or {}
+
+    # -------------------------------------------------------------------------
+    # Interactive Cluster Assignment Across All 3 Algorithms
+    # -------------------------------------------------------------------------
+    st.subheader("Assign a New Booking to a Cluster (All 3 Algorithms)")
+    feat_df = booking_form("clust_form", include_adr=True)
+
+    if feat_df is not None:
+        c1, c2, c3 = st.columns(3)
+
+        with c1:
+            st.markdown("**K-Means**")
+            if km_model_path and km_prep_path:
+                try:
+                    cid = predict_kmeans_booking(feat_df, km_model_path, km_prep_path)
+                    st.metric("Assigned Segment", f"Cluster {cid}")
+                    km_prof = read_csv([d / "kmeans_numerical_profiles.csv" for d in km_res_dirs])
+                    if km_prof is not None and "Cluster" in km_prof.columns:
+                        row = km_prof[km_prof["Cluster"] == cid]
+                        if not row.empty:
+                            st.caption(
+                                f"Avg LeadTime: {row['LeadTime'].iloc[0]:.0f}d | "
+                                f"Avg ADR: €{row['ADR'].iloc[0]:.1f} | "
+                                f"Avg Nights: {row['TotalNights'].iloc[0]:.1f}"
+                            )
+                except Exception as exc:
+                    st.error(f"K-Means error: {exc}")
+            else:
+                st.info("Run K-Means first to generate `kmeans_model.pkl` & `kmeans_preprocessor.pkl`.")
+
+        with c2:
+            st.markdown("**DBSCAN**")
+            if db_bundle_path:
+                try:
+                    cid, dist, eps = predict_dbscan_booking(feat_df, db_bundle_path)
+                    label = "Noise / Outlier (-1)" if cid == -1 else f"Cluster {cid}"
+                    st.metric("Assigned Segment", label)
+                    st.caption(f"Nearest core-point distance: {dist:.3f} (eps = {eps})")
+                except Exception as exc:
+                    st.error(f"DBSCAN error: {exc}")
+            else:
+                st.info("Run DBSCAN first to generate `dbscan_artifacts.joblib`.")
+
+        with c3:
+            st.markdown("**Agglomerative Hierarchical**")
+            if agg_prep_path and agg_labels_path:
+                try:
+                    cid, dist, used_metric = predict_agglomerative_booking(
+                        feat_df,
+                        agg_prep_path,
+                        agg_labels_path,
+                        metric=str(agg_cfg.get("metric", "euclidean")),
+                    )
+                    st.metric("Assigned Segment", f"Cluster {cid}")
+                    st.caption(f"Nearest cluster centroid ({used_metric} dist: {dist:.3f})")
+                except Exception as exc:
+                    st.error(f"Agglomerative error: {exc}")
+            else:
+                st.info("Run Agglomerative first to generate `preprocessor.joblib` & `agglomerative_labels.csv`.")
+
+    st.divider()
+
+    # -------------------------------------------------------------------------
+    # Inspect Saved Clustering Results, Plots & Profiles
+    # -------------------------------------------------------------------------
+    st.subheader("Inspect Clustering Results & Profiles")
+    algo = st.selectbox(
+        "Choose Clustering Algorithm to Inspect",
+        ["K-Means", "DBSCAN", "Agglomerative"],
+        key="clust_inspect_select",
+    )
 
     if algo == "K-Means":
-        res_dirs = [
-            PROJECT_ROOT / "outputs" / "clustering" / "results",
-            PROJECT_ROOT / "src" / "clustering" / "outputs" / "clustering" / "results",
-        ]
-        plot_dirs = [
-            PROJECT_ROOT / "outputs" / "clustering" / "plots",
-            PROJECT_ROOT / "src" / "clustering" / "outputs" / "clustering" / "plots",
-        ]
-        comp = read_csv([d / "kmeans_baseline_vs_tuned.csv" for d in res_dirs])
-        prof = read_csv([d / "kmeans_numerical_profiles.csv" for d in res_dirs])
-        pca_img = find_file([d / "kmeans_pca_clusters.png" for d in plot_dirs])
+        comp = read_csv([d / "kmeans_baseline_vs_tuned.csv" for d in km_res_dirs])
+        prof = read_csv([d / "kmeans_numerical_profiles.csv" for d in km_res_dirs])
+        pca_img = find_file([d / "kmeans_pca_clusters.png" for d in km_plot_dirs])
         if comp is not None:
-            st.subheader("Baseline vs. Tuned K-Means")
+            st.write("**Baseline vs. Tuned K-Means**")
             st.dataframe(comp.round(4), hide_index=True)
         if pca_img:
             st.image(str(pca_img), caption="K-Means 2D PCA Visualization")
         if prof is not None:
-            st.subheader("Cluster Profiles")
+            st.write("**Cluster Profiles**")
             st.dataframe(prof, hide_index=True)
         if comp is None and pca_img is None:
             st.info("K-Means outputs not generated yet.")
-        if st.button("Run K-Means Script"):
+        if st.button("Run K-Means Script", key="run_kmeans_btn"):
             run_script([sys.executable, "-m", "src.clustering.kmeans.kmeans"], PROJECT_ROOT)
 
     elif algo == "DBSCAN":
-        db_dirs = [
-            PROJECT_ROOT / "outputs" / "clustering" / "dbscan",
-            PROJECT_ROOT / "src" / "clustering" / "dbscan" / "outputs" / "clustering" / "dbscan",
-        ]
         comp = read_csv([d / "dbscan_baseline_vs_tuned.csv" for d in db_dirs])
         prof = read_csv([d / "dbscan_cluster_profiles.csv" for d in db_dirs])
         pca_img = find_file([d / "dbscan_pca_2d.png" for d in db_dirs])
         if comp is not None:
-            st.subheader("Baseline vs. Tuned DBSCAN")
+            st.write("**Baseline vs. Tuned DBSCAN**")
             st.dataframe(comp.round(4), hide_index=True)
         if pca_img:
             st.image(str(pca_img), caption="DBSCAN 2D PCA Visualization")
         if prof is not None:
-            st.subheader("Cluster Profiles (-1 = Noise)")
+            st.write("**Cluster Profiles (-1 = Noise)**")
             st.dataframe(prof, hide_index=True)
-        if st.button("Run DBSCAN Script"):
+        if st.button("Run DBSCAN Script", key="run_dbscan_btn"):
             run_script([sys.executable, "-m", "src.clustering.dbscan.dbscan_model"], PROJECT_ROOT)
 
     else:
-        agg_dirs = [
-            PROJECT_ROOT / "outputs" / "clustering" / "agglomerative",
-            PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "outputs" / "clustering",
-            PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "outputs",
-        ]
-        comp = read_csv([d / "agglomerative_baseline_vs_optimized.csv" for d in agg_dirs])
-        prof = read_csv([d / "agglomerative_profile_numeric.csv" for d in agg_dirs])
-        pca_img = find_file([d / "agglomerative_pca.png" for d in agg_dirs])
-        dend_img = find_file([d / "agglomerative_dendrogram.png" for d in agg_dirs])
+        comp = read_csv([d / "agglomerative_baseline_vs_optimized.csv" for d in agg_out_dirs])
+        prof = read_csv([d / "agglomerative_profile_numeric.csv" for d in agg_out_dirs])
+        pca_img = find_file([d / "agglomerative_pca.png" for d in agg_out_dirs])
+        dend_img = find_file([d / "agglomerative_dendrogram.png" for d in agg_out_dirs])
         if comp is not None:
-            st.subheader("Baseline vs. Optimized Agglomerative")
+            st.write("**Baseline vs. Optimized Agglomerative**")
             st.dataframe(comp.round(4), hide_index=True)
         c1, c2 = st.columns(2)
         if pca_img:
@@ -426,9 +642,9 @@ def page_clustering():
         if dend_img:
             c2.image(str(dend_img), caption="Dendrogram")
         if prof is not None:
-            st.subheader("Cluster Profiles")
+            st.write("**Cluster Profiles**")
             st.dataframe(prof, hide_index=True)
-        if st.button("Run Agglomerative Pipeline"):
+        if st.button("Run Agglomerative Pipeline", key="run_agg_btn"):
             agg_src = PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "src"
             res_csv = PROJECT_ROOT / "src" / "clustering" / "agglomerative" / "outputs" / "clustering" / "agglomerative_results.csv"
             if not res_csv.exists():
