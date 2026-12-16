@@ -2,7 +2,7 @@
 from scipy.stats import randint
 from sklearn.ensemble import RandomForestRegressor
 
-from reg_common import SEED, get_split, make_pipeline, run_experiment
+from src.regression.reg_common import SEED, get_split, make_pipeline, run_experiment
 
 NAME = "RandomForest"
 

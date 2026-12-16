@@ -5,7 +5,7 @@ Plain LinearRegression has no hyperparameters, so tuning uses Ridge's regulariza
 from scipy.stats import loguniform
 from sklearn.linear_model import LinearRegression, Ridge
 
-from reg_common import SEED, get_split, make_pipeline, run_experiment
+from src.regression.reg_common import SEED, get_split, make_pipeline, run_experiment
 
 NAME = "LinearRegression"
 

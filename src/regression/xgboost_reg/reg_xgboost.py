@@ -2,7 +2,7 @@
 from scipy.stats import loguniform, randint, uniform
 from xgboost import XGBRegressor
 
-from reg_common import SEED, get_split, make_pipeline, run_experiment
+from src.regression.reg_common import SEED, get_split, make_pipeline, run_experiment
 
 NAME = "XGBoost"
 

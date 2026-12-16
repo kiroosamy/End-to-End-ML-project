@@ -13,10 +13,10 @@ from sklearn.compose import TransformedTargetRegressor
 from sklearn.model_selection import KFold, RandomizedSearchCV, cross_validate, train_test_split
 from sklearn.pipeline import Pipeline
 
-from base_preprocessor import add_base_features, build_preprocessor, load_and_clean_base
+from src.base_preprocessor import add_base_features, build_preprocessor, load_and_clean_base
 
 SEED = 42
-OUTPUT_DIR = Path(__file__).resolve().parent.parent / "outputs" / "regression"
+OUTPUT_DIR = Path(__file__).resolve().parents[2] / "outputs" / "regression"
 TUNING_METRIC = "neg_root_mean_squared_error"   # optimization metric (RMSE)
 TARGET = "ADR"
 
