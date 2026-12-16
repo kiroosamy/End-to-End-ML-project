@@ -6,10 +6,10 @@ import joblib
 import numpy as np
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-import reg_xgboost as chosen            # selected by lowest CV RMSE
+from src.regression.xgboost_reg import reg_xgboost as chosen            # selected by lowest CV RMSE
 from src.regression.reg_common import OUTPUT_DIR, REG_CAT, REG_NUM, TARGET, get_split
 
-ARTIFACT_DIR = Path(__file__).resolve().parent.parent / "artifacts"
+ARTIFACT_DIR = Path(__file__).resolve().parents[3] / "artifacts"
 MODEL_FILE = ARTIFACT_DIR / "regression_model.joblib"
 
 
