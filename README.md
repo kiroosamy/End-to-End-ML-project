@@ -210,11 +210,3 @@ streamlit run app.py
 
 ---
 
-## Team & Contributions
-
-| Member | Assigned Track / Responsibilities |
-| :--- | :--- |
-| `<Name 1>` | Shared Preprocessing, EDA, Classification & Streamlit GUI |
-| `<Name 2>` | Regression Pipeline & Hyperparameter Tuning |
-| `<Name 3>` | Clustering (K-Means / DBSCAN / Agglomerative) |
-| `<Name 4>` | Decision Tree, PCA/LDA & Report |
